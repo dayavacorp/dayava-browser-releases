@@ -1,0 +1,26 @@
+name: Фильтры рекламы
+on:
+  schedule: [{ cron: '23 4 * * *' }]
+  workflow_dispatch:
+  push: { branches: [main], paths: ['filters/**', '.github/workflows/filters.yml'] }
+permissions: { contents: write }
+concurrency: filters
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Скачать списки и собрать
+        run: |
+          mkdir lists && cd lists
+          for p in easylist:easylist easyprivacy:easyprivacy advblock:ruadlist; do
+            curl -fsSL --retry 5 --retry-delay 20 "https://easylist-downloads.adblockplus.org/${p%%:*}.txt" -o "${p##*:}.txt"
+            head -1 "${p##*:}.txt" | grep -q 'Adblock Plus'
+          done
+          cd .. && python3 filters/compile_filters.py lists out upd
+          [ "$(wc -l < out/dom.txt)" -gt 40000 ] && [ "$(wc -l < out/net.txt)" -gt 8000 ]
+      - name: Опубликовать в ветку filters
+        run: |
+          cd upd && printf 'Фильтры Dayava Browser: EasyList, EasyPrivacy, RU AdList в сжатом виде.\nАвторы: https://easylist.to (GPLv3 / CC BY-SA 3.0)\n' > README.md
+          git init -q -b filters && git add . && git -c user.name=dayava-bot -c user.email=actions@users.noreply.github.com commit -qm "Фильтры $(cat version.txt)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" filters
